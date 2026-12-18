@@ -46,6 +46,10 @@ class DescriptorEvaluator
     std::vector<double> compute_bispectrum_derivative(
         const std::vector<std::complex<double>> &u, const std::vector<std::complex<double>> &du) const;
 
+    /// @brief Differentiate the bispectrum with respect to one Cartesian component of a neighbor displacement.
+    std::vector<double> neighbor_derivative(
+        const std::vector<std::complex<double>> &u, const Neighbor &neighbor, int axis) const;
+
     std::size_t u_size() const { return u_size_; }
 
     std::size_t bispectrum_size() const { return bispectrum_indices_.size(); }
@@ -58,11 +62,18 @@ class DescriptorEvaluator
         double value;
         double derivative;
     };
+    struct Coupling
+    {
+        int first;
+        int second;
+        double coefficient;
+    };
     struct BispectrumIndex
     {
         int j1;
         int j2;
         int j;
+        std::vector<std::vector<Coupling>> couplings;
     };
 
     std::size_t u_index(int j, int ma, int mb) const;

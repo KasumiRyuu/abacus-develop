@@ -3,9 +3,11 @@
 
 #include "source_md/ion_endpoint.h"
 
+#include <iosfwd>
+
 class MDCell;
 class DomainDecomposition;
-struct Parameter;
+class Parameter;
 
 namespace ModuleESolver
 {
@@ -47,13 +49,16 @@ inline bool is_last_step(const int current_step, const int md_nstep)
  * @param ion_end Borrowed endpoint evaluator; nullptr skips endpoint evaluation.
  * @param param_in input parameters used in md
  * @param decomp domain decomposition
+ * @param running_log destination for the MD and sampling records
+ * @return true if the solver can write electronic output for the endpoint.
  */
-void md_line(
+bool md_line(
     MDCell &mdcell,
     ModuleESolver::ESolver *p_esolver,
     ModuleMD::IonEndpoint *ion_end,
     const Parameter &param_in,
-    DomainDecomposition &decomp);
+    DomainDecomposition &decomp,
+    std::ofstream &running_log);
 } // namespace Run_MD
 
 #endif

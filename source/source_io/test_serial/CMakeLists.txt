@@ -9,6 +9,7 @@ add_library(
   ../module_parameter/read_inp_estruc.cpp
   ../module_parameter/read_inp_relax.cpp
   ../module_parameter/read_input_item_md.cpp
+  ../module_parameter/read_inp_otf.cpp
   ../module_parameter/read_inp_ofdft.cpp
   ../module_parameter/read_input_item_sdft.cpp
   ../module_parameter/read_inp_tddft.cpp
@@ -37,7 +38,8 @@ abacus_copy_test_files(support)
 addtest(
   TARGET MODULE_IO_read_input_serial
   LIBS parameter io_input_serial
-  SOURCES ../../source_base/test/tool_quit_no_exit.cpp
+  SOURCES ../module_parameter/unittests/test_read_inp_otf.cpp
+          ../../source_base/test/tool_quit_no_exit.cpp
           ../../source_base/module_device/device.cpp
           ../../source_base/module_device/output_device.cpp)
 

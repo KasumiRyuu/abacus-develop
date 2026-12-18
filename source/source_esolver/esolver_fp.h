@@ -35,6 +35,7 @@ class ESolver_FP : public ESolver
     ESolver_FP();
 
     virtual ~ESolver_FP();
+    void reset_after_ml_gap() override { otf_cold_density_ = true; }
 
     //! Initialize of the first-principels energy solver
     virtual void before_all_runners(BaseCell &basecell, const Input_para &inp) override;
@@ -86,6 +87,7 @@ class ESolver_FP : public ESolver
 
     //! charge extrapolation method
     module_charge::Charge_Extra CE;
+    bool otf_cold_density_ = false;
 
     //! solvent model
     surchem solvent;

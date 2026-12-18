@@ -3,14 +3,17 @@
 #include "fire.h"
 #include "langevin.h"
 #include "md_func.h"
+#include "module_otf/otf_controller.h"
+#include "source_base/constants.h"
 #include "source_base/fs_compat.h"
 #include "source_base/global_file.h"
-#include "source_base/global_variable.h"
+#include "source_base/module_parallel/para_world.h"
 #include "source_base/timer.h"
 #include "source_cell/dom_decomp.h"
 #include "source_cell/mdcell.h"
 #include "source_cell/mdcell_cif_io.h"
 #include "source_io/module_parameter/parameter.h"
+#include <memory>
 #ifdef __JSON
 #include "source_io/module_json/output_info.h"
 #endif
@@ -24,7 +27,9 @@
 #include "source_md/module_plumed/plumed_interface.h"
 #include "verlet.h"
 
+#include <fstream>
 #include <functional>
+#include <iomanip>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -35,46 +40,70 @@
 namespace Run_MD
 {
 
-void md_line(
-    MDCell &mdcell,
-    ModuleESolver::ESolver *p_esolver,
-    ModuleMD::IonEndpoint *ion_end,
-    const Parameter &param_in,
-    DomainDecomposition &decomp)
+namespace
 {
-    ModuleBase::TITLE("Run_MD", "md_line");
-    ModuleBase::timer::start("Run_MD", "md_line");
-    MD_base *mdrun = nullptr;
+std::unique_ptr<MD_base> make_integrator(MDCell &mdcell, const Parameter &param_in)
+{
+    std::unique_ptr<MD_base> mdrun;
     const MD_para &mdp = param_in.mdp;
     const bool cal_stress = param_in.inp.cal_stress;
     const bool init_vel = param_in.inp.init_vel;
 
     const int my_rank = param_in.globalv.myrank;
-    if (param_in.mdp.md_type == "fire")
+    if (mdp.md_type == "fire")
     {
-        mdrun = new FIRE(mdp, cal_stress, init_vel, my_rank, param_in.inp.force_thr, mdcell);
+        mdrun.reset(new FIRE(mdp, cal_stress, init_vel, my_rank, param_in.inp.force_thr, mdcell));
     }
-    else if ((param_in.mdp.md_type == "nvt" && param_in.mdp.md_thermostat == "nhc") || param_in.mdp.md_type == "npt")
+    else if ((mdp.md_type == "nvt" && mdp.md_thermostat == "nhc") || mdp.md_type == "npt")
     {
-        mdrun = new Nose_Hoover(mdp, cal_stress, init_vel, my_rank, mdcell);
+        mdrun.reset(new Nose_Hoover(mdp, cal_stress, init_vel, my_rank, mdcell));
     }
-    else if (param_in.mdp.md_type == "nve" || param_in.mdp.md_type == "nvt")
+    else if (mdp.md_type == "nve" || mdp.md_type == "nvt")
     {
-        mdrun = new Verlet(mdp, cal_stress, init_vel, my_rank, mdcell);
+        mdrun.reset(new Verlet(mdp, cal_stress, init_vel, my_rank, mdcell));
     }
-    else if (param_in.mdp.md_type == "langevin")
+    else if (mdp.md_type == "langevin")
     {
-        mdrun = new Langevin(mdp, cal_stress, init_vel, my_rank, mdcell);
+        mdrun.reset(new Langevin(mdp, cal_stress, init_vel, my_rank, mdcell));
     }
-    else if (param_in.mdp.md_type == "msst")
+    else if (mdp.md_type == "msst")
     {
-        mdrun = new MSST(mdp, cal_stress, init_vel, my_rank, mdcell);
+        mdrun.reset(new MSST(mdp, cal_stress, init_vel, my_rank, mdcell));
     }
     else
     {
         ModuleBase::WARNING_QUIT("md_line", "no such md_type!");
     }
 
+    return mdrun;
+}
+} // namespace
+
+bool md_line(
+    MDCell &mdcell,
+    ModuleESolver::ESolver *p_esolver,
+    ModuleMD::IonEndpoint *ion_end,
+    const Parameter &param_in,
+    DomainDecomposition &decomp,
+    std::ofstream &running_log)
+{
+    ModuleBase::TITLE("Run_MD", "md_line");
+    ModuleBase::timer::start("Run_MD", "md_line");
+    const MD_para &mdp = param_in.mdp;
+    const int my_rank = param_in.globalv.myrank;
+    std::unique_ptr<ModuleMD::Otf::Controller> otf;
+    std::unique_ptr<MD_base> mdrun = make_integrator(mdcell, param_in);
+
+    if (mdp.md_otf && mdp.md_otf_mode == "train")
+    {
+#ifdef __MPI
+        const Parallel::ParaWorld md_world = Parallel::ParaWorld::make_mpi("md", mdcell.communicator());
+#else
+        const Parallel::ParaWorld md_world = Parallel::ParaWorld::serial("md");
+#endif
+        otf.reset(new ModuleMD::Otf::Controller(mdcell, *p_esolver, param_in, md_world, running_log));
+        mdrun->set_node_evaluator(otf.get());
+    }
     ModulePlumed::PlumedInterface plumed;
     std::vector<ModuleBase::Vector3<double>> plumed_positions;
     std::vector<ModuleBase::Vector3<double>> plumed_forces;
@@ -119,7 +148,7 @@ void md_line(
             return;
         }
         const std::string full_path = ModuleBase::absolute_path_for_log(filename);
-        ModuleIO::write_notice(GlobalV::ofs_running, property, full_path);
+        ModuleIO::write_notice(running_log, property, full_path);
     };
 
     std::function<void(int, const std::string &, bool, bool)> write_stru_frame =
@@ -141,7 +170,8 @@ void md_line(
         // Restore the offset and integrator state before initialization and global-step output.
         if (mdrun->step_ == 0 && mdp.md_restart)
         {
-            mdrun->restart(param_in.globalv.global_readin_dir);
+            const std::string &dir = otf ? param_in.globalv.global_md_restart_dir : param_in.globalv.global_readin_dir;
+            mdrun->restart(dir);
         }
 
         const int md_step = mdrun->step_ + mdrun->step_rst_;
@@ -201,14 +231,12 @@ void md_line(
         }
         else
         {
-            mdrun->first_half(GlobalV::ofs_running);
+            mdrun->first_half(running_log);
 
             // The solver needs the local step for initialization; output uses the global step.
             // first_half has moved the atoms, so charge extrapolation may advance.
             const bool positions_updated = true;
-            MD_func::force_virial(
-                p_esolver, mdrun->step_, positions_updated, mdcell, decomp, mdrun->potential, param_in.inp.cal_stress,
-                mdrun->virial);
+            mdrun->evaluate_node(p_esolver, decomp, positions_updated);
 
             if (plumed.active())
             {
@@ -234,7 +262,7 @@ void md_line(
 
         if (print_thermo)
         {
-            mdrun->print_md(GlobalV::ofs_running, param_in.inp.cal_stress);
+            mdrun->print_md(running_log, param_in.inp.cal_stress);
         }
 
         const int current_step = mdrun->step_ + mdrun->step_rst_;
@@ -286,6 +314,16 @@ void md_line(
             log_written_file("MD restart", restart_metadata);
         }
 
+        if (otf && (do_restart_step || is_final_step))
+        {
+            otf->checkpoint(
+                current_step,
+                [&](const std::string &dir)
+                {
+                    write_stru_frame(current_step, dir + "STRU_restart", false, false);
+                    mdrun->write_restart(dir);
+                });
+        }
         mdrun->step_++;
     }
 
@@ -314,9 +352,15 @@ void md_line(
     /// flush the COLVAR and other PLUMED output files
     plumed.finalize();
 
-    delete mdrun;
+    const bool finalize_solver = !otf || otf->has_current_reference();
+    if (!finalize_solver && last_processed_step >= 0 && my_rank == 0)
+    {
+        running_log << std::setprecision(16) << " !FINAL_ETOT_IS " << mdrun->potential * ModuleBase::Hartree_to_eV
+                    << " eV" << std::endl;
+    }
+    mdrun.reset();
     ModuleBase::timer::end("Run_MD", "md_line");
-    return;
+    return finalize_solver;
 }
 
 } // namespace Run_MD

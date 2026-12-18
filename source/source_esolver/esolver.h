@@ -24,11 +24,17 @@ class ESolver
     //! initialize the energy solver by using input parameters and cell modules
     virtual void before_all_runners(BaseCell &cell, const Input_para &inp) = 0;
 
+    //! Prepare a fresh density guess for a nonconsecutive reference geometry.
+    virtual void reset_after_ml_gap() {}
+
     //! run energy solver
     virtual void runner(BaseCell &cell, const int istep) = 0;
 
     //! perform post processing calculations
     virtual void after_all_runners(BaseCell &cell) = 0;
+
+    /// Release solver resources without writing stale electronic data at an ML endpoint.
+    virtual void release_runner_resources() {}
 
     //! deal with exx and other calculation than scf/md/relax/cell-relax:
     //! such as nscf, get_wf and get_pchg

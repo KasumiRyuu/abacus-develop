@@ -1,6 +1,7 @@
 #include "chg_extra.h"
 
 #include "chg_atomic.h"
+#include <algorithm>
 
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
@@ -11,11 +12,31 @@
 namespace module_charge
 {
 
-Charge_Extra::Charge_Extra()
+Charge_Extra::Charge_Extra() {}
+
+void Charge_Extra::reset_history()
 {
+    istep = 0;
+    alpha = 1.0;
+    beta = 0.0;
+    for (std::vector<std::vector<double>> *history : {&delta_rho1, &delta_rho2, &delta_rho3})
+    {
+        for (std::vector<double> &channel : *history)
+        {
+            std::fill(channel.begin(), channel.end(), 0.0);
+        }
+    }
+    for (std::vector<ModuleBase::Vector3<double>> *history : {&dis_old1, &dis_old2, &dis_now})
+    {
+        std::fill(history->begin(), history->end(), ModuleBase::Vector3<double>(0, 0, 0));
+    }
 }
 
-void Charge_Extra::Init_CE(const int& nspin, const int& natom, const int& nrxx, const std::string chg_extrap)
+void Charge_Extra::Init_CE(
+    const int &nspin,
+    const int &natom,
+    const int &nrxx,
+    const std::string chg_extrap)
 {
     if (chg_extrap == "none")
     {
@@ -35,7 +56,7 @@ void Charge_Extra::Init_CE(const int& nspin, const int& natom, const int& nrxx, 
     }
     else
     {
-        ModuleBase::WARNING_QUIT("Charge_Extra","charge extrapolation method is not available !");
+        ModuleBase::WARNING_QUIT("Charge_Extra", "charge extrapolation method is not available !");
     }
 
     this->nspin = nspin;
@@ -58,7 +79,7 @@ void Charge_Extra::Init_CE(const int& nspin, const int& natom, const int& nrxx, 
         }
     }
 
-    if(pot_order == 3)
+    if (pot_order == 3)
     {
         dis_old1.assign(natom, ModuleBase::Vector3<double>());
         dis_old2.assign(natom, ModuleBase::Vector3<double>());
@@ -66,21 +87,21 @@ void Charge_Extra::Init_CE(const int& nspin, const int& natom, const int& nrxx, 
     }
 
     alpha = 1.0;
-    beta  = 0.0;
+    beta = 0.0;
 }
 
 void Charge_Extra::extrapolate_charge(
-    Parallel_Grid* Pgrid,
-    UnitCell& ucell,
-    Charge* chr,
-    const ModulePW::PW_Basis& rhopw,
-    Structure_Factor* sf,
-    std::ofstream& ofs_running,
-    std::ofstream& ofs_warning,
-    const AtomicRhoCfg& atomic_rho_cfg,
+    Parallel_Grid *Pgrid,
+    UnitCell &ucell,
+    Charge *chr,
+    const ModulePW::PW_Basis &rhopw,
+    Structure_Factor *sf,
+    std::ofstream &ofs_running,
+    std::ofstream &ofs_warning,
+    const AtomicRhoCfg &atomic_rho_cfg,
     const bool has_float_data)
 {
-    ModuleBase::TITLE("Charge_Extra","extrapolate_charge");
+    ModuleBase::TITLE("Charge_Extra", "extrapolate_charge");
     ModuleBase::timer::start("Charge_Extra", "extrapolate_charge");
     //-------------------------------------------------------
     // Charge density extrapolation:
@@ -89,12 +110,12 @@ void Charge_Extra::extrapolate_charge(
     // * pot_order=1 : subtract old atomic charge density and sum the new
     //                 if dynamics is done the routine extrapolates also the difference
     //                 between the scf charge and the atomic one;
-    // * pot_order=2 : first order extrapolation: 
+    // * pot_order=2 : first order extrapolation:
     //                             \[ \rho(t+dt) = 2\ \rho(t)-\rho(t-dt); \]
     // * pot_order=3 : second order extrapolation:
     //                             \[ \rho(t+dt) = \rho(t) + \alpha_0\ (\rho(t) - \rho(t-dt))
     //                             + \beta_0\ (\rho(t-dt)- \rho(t-2 dt)). \]
-    // 
+    //
     // The \(\alpha_0\) and \(\beta_0\) parameters are calculated in find_alpha_and_beta()
     // so that \(|\tau'-\tau(t+dt)|\) is minimum. \(\tau'\) and \(\tau(t+dt)\) are respectively
     // the atomic positions at time t+dt and the extrapolated one:
@@ -103,7 +124,7 @@ void Charge_Extra::extrapolate_charge(
     //-------------------------------------------------------
 
     rho_extr = std::min(istep, pot_order);
-    if(rho_extr == 0)
+    if (rho_extr == 0)
     {
         sf->setup(&ucell, *Pgrid, &rhopw, has_float_data);
         ofs_running << " charge density from previous step !" << std::endl;
@@ -111,10 +132,9 @@ void Charge_Extra::extrapolate_charge(
         return;
     }
 
-
     // if(lsda || noncolin) rho2zeta();
 
-    if(rho_extr == 1)
+    if (rho_extr == 1)
     {
         ofs_running << " NEW-OLD atomic charge density approx. for the potential !" << std::endl;
 
@@ -130,7 +150,7 @@ void Charge_Extra::extrapolate_charge(
         }
     }
     // first order extrapolation
-    else if(rho_extr ==2)
+    else if (rho_extr == 2)
     {
         ofs_running << " first order charge density extrapolation !" << std::endl;
 
@@ -162,28 +182,27 @@ void Charge_Extra::extrapolate_charge(
         {
             for (int ir = 0; ir < rhopw.nrxx; ir++)
             {
-                chr->rho[is][ir]
-                    = one_add_alpha * delta_rho1[is][ir] + beta_alpha * delta_rho2[is][ir] - beta * delta_rho3[is][ir];
+                chr->rho[is][ir] =
+                    one_add_alpha * delta_rho1[is][ir] + beta_alpha * delta_rho2[is][ir] - beta * delta_rho3[is][ir];
             }
         }
     }
 
     sf->setup(&ucell, *Pgrid, &rhopw, has_float_data);
-    std::vector<std::vector<double>> rho_atom(this->nspin,
-        std::vector<double>(rhopw.nrxx));
-    std::vector<double*> rho_atom_ptr(this->nspin);
+    std::vector<std::vector<double>> rho_atom(this->nspin, std::vector<double>(rhopw.nrxx));
+    std::vector<double *> rho_atom_ptr(this->nspin);
     for (int is = 0; is < this->nspin; is++)
     {
         rho_atom_ptr[is] = rho_atom[is].data();
     }
-    module_charge::atomic_rho(this->nspin, ucell.omega, rho_atom_ptr.data(),
-        sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
+    module_charge::atomic_rho(
+        this->nspin, ucell.omega, rho_atom_ptr.data(), sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) schedule(static, 512)
 #endif
     for (int is = 0; is < this->nspin; is++)
     {
-        for(int ir=0; ir<rhopw.nrxx; ir++)
+        for (int ir = 0; ir < rhopw.nrxx; ir++)
         {
             chr->rho[is][ir] /= ucell.omega;
             chr->rho[is][ir] += rho_atom[is][ir];
@@ -194,9 +213,9 @@ void Charge_Extra::extrapolate_charge(
     return;
 }
 
-void Charge_Extra::find_alpha_and_beta(const int& natom, std::ofstream& ofs_running, std::ofstream& ofs_warning)
+void Charge_Extra::find_alpha_and_beta(const int &natom, std::ofstream &ofs_running, std::ofstream &ofs_warning)
 {
-    if(istep < 3)
+    if (istep < 3)
     {
         return;
     }
@@ -205,29 +224,28 @@ void Charge_Extra::find_alpha_and_beta(const int& natom, std::ofstream& ofs_runn
     double a12 = 0.0;
     double a21 = 0.0;
     double a22 = 0.0;
-    double b1  = 0.0;
-    double b2  = 0.0;
-    double c   = 0.0;
+    double b1 = 0.0;
+    double b2 = 0.0;
+    double c = 0.0;
     double det = 0.0;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static, 16) \
-    reduction(+:a11) reduction(+:a12) reduction(+:a22) \
-    reduction(+:b1) reduction(+:b2) reduction(+:c)
+#pragma omp parallel for schedule(static, 16) reduction(+ : a11) reduction(+ : a12) reduction(+ : a22)                 \
+    reduction(+ : b1) reduction(+ : b2) reduction(+ : c)
 #endif
-    for(int i=0; i<natom; ++i)
+    for (int i = 0; i < natom; ++i)
     {
         a11 += dis_old1[i].norm2();
         a12 += ModuleBase::dot(dis_old1[i], dis_old2[i]);
         a22 += dis_old2[i].norm2();
-        b1  += ModuleBase::dot(dis_now[i], dis_old1[i]);
-        b2  += ModuleBase::dot(dis_now[i], dis_old2[i]);
-        c   += dis_now[i].norm2();
+        b1 += ModuleBase::dot(dis_now[i], dis_old1[i]);
+        b2 += ModuleBase::dot(dis_now[i], dis_old2[i]);
+        c += dis_now[i].norm2();
     }
 
     a21 = a12;
     det = a11 * a22 - a12 * a21;
 
-    if(det < -1e-20)
+    if (det < -1e-20)
     {
         alpha = 0.0;
         beta = 0.0;
@@ -235,19 +253,19 @@ void Charge_Extra::find_alpha_and_beta(const int& natom, std::ofstream& ofs_runn
         ModuleBase::GlobalFunc::OUT(ofs_warning, "in find_alpha_and beta()  det = ", det);
     }
 
-    if(det > 1e-20)
+    if (det > 1e-20)
     {
         alpha = (b1 * a22 - b2 * a12) / det;
-        beta  = (a11 * b2 - a21 * b1) / det;
+        beta = (a11 * b2 - a21 * b1) / det;
     }
     else
     {
         alpha = 0.0;
         beta = 0.0;
 
-        if(a11 != 0)
+        if (a11 != 0)
         {
-            alpha = b1 /a11;
+            alpha = b1 / a11;
         }
     }
 
@@ -257,15 +275,15 @@ void Charge_Extra::find_alpha_and_beta(const int& natom, std::ofstream& ofs_runn
     return;
 }
 
-void Charge_Extra::update_all_dis(const UnitCell& ucell)
+void Charge_Extra::update_all_dis(const UnitCell &ucell)
 {
     istep++;
-    if(pot_order == 3)
+    if (pot_order == 3)
     {
         int iat = 0;
         for (int it = 0; it < ucell.ntype; it++)
         {
-            Atom* atom = &ucell.atoms[it];
+            Atom *atom = &ucell.atoms[it];
             for (int ia = 0; ia < atom->na; ia++)
             {
                 dis_old2[iat] = dis_old1[iat];
@@ -279,11 +297,12 @@ void Charge_Extra::update_all_dis(const UnitCell& ucell)
     return;
 }
 
-void Charge_Extra::update_delta_rho(const UnitCell& ucell,
-                                    const Charge* chr,
-                                    const ModulePW::PW_Basis& rhopw,
-                                    const Structure_Factor* sf,
-                                    const AtomicRhoCfg& atomic_rho_cfg)
+void Charge_Extra::update_delta_rho(
+    const UnitCell &ucell,
+    const Charge *chr,
+    const ModulePW::PW_Basis &rhopw,
+    const Structure_Factor *sf,
+    const AtomicRhoCfg &atomic_rho_cfg)
 {
     if (pot_order == 0)
     {
@@ -291,15 +310,14 @@ void Charge_Extra::update_delta_rho(const UnitCell& ucell,
     }
 
     // obtain the difference between chr->rho and atomic_rho
-    std::vector<std::vector<double>> rho_atom(this->nspin,
-        std::vector<double>(rhopw.nrxx));
-    std::vector<double*> rho_atom_ptr(this->nspin);
+    std::vector<std::vector<double>> rho_atom(this->nspin, std::vector<double>(rhopw.nrxx));
+    std::vector<double *> rho_atom_ptr(this->nspin);
     for (int is = 0; is < this->nspin; is++)
     {
         rho_atom_ptr[is] = rho_atom[is].data();
     }
-    module_charge::atomic_rho(this->nspin, ucell.omega, rho_atom_ptr.data(),
-        sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
+    module_charge::atomic_rho(
+        this->nspin, ucell.omega, rho_atom_ptr.data(), sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
 
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) schedule(static, 512)

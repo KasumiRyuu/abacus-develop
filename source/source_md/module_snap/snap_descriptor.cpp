@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace ModuleMD
 {
@@ -40,7 +41,28 @@ DescriptorEvaluator::DescriptorEvaluator(const ModelParameters &parameters)
                     index.j1 = j1;
                     index.j2 = j2;
                     index.j = j;
-                    bispectrum_indices_.push_back(index);
+                    // The same Clebsch-Gordan weights enter both magnetic indices
+                    // of each contraction. Only m1 + m2 == m can contribute.
+                    index.couplings.resize(j + 1);
+                    for (int ma = 0; ma <= j; ++ma)
+                    {
+                        const int m = 2 * ma - j;
+                        for (int a = 0; a <= j1; ++a)
+                        {
+                            const int m1 = 2 * a - j1;
+                            const int m2 = m - m1;
+                            if (m2 < -j2 || m2 > j2)
+                            {
+                                continue;
+                            }
+                            const double weight = cg_table_.coefficient(j1, m1, j2, m2, j, m);
+                            if (weight != 0.0)
+                            {
+                                index.couplings[ma].push_back({a, (m2 + j2) / 2, weight});
+                            }
+                        }
+                    }
+                    bispectrum_indices_.push_back(std::move(index));
                 }
             }
         }
@@ -231,33 +253,12 @@ std::vector<double> DescriptorEvaluator::compute_bispectrum(const std::vector<st
         const auto compute_z = [this, &u, &index, first_offset, second_offset](const int ma, const int mb)
         {
             std::complex<double> z(0.0, 0.0);
-            const int m = 2 * ma - index.j;
-            const int mp = 2 * mb - index.j;
-            for (int ma1 = 0; ma1 <= index.j1; ++ma1)
+            for (const Coupling &a : index.couplings[ma])
             {
-                const int m1 = 2 * ma1 - index.j1;
-                for (int ma2 = 0; ma2 <= index.j2; ++ma2)
+                for (const Coupling &b : index.couplings[mb])
                 {
-                    const int m2 = 2 * ma2 - index.j2;
-                    const double c1 = cg_table_.coefficient(index.j1, m1, index.j2, m2, index.j, m);
-                    if (c1 == 0.0)
-                    {
-                        continue;
-                    }
-                    for (int mb1 = 0; mb1 <= index.j1; ++mb1)
-                    {
-                        const int mp1 = 2 * mb1 - index.j1;
-                        for (int mb2 = 0; mb2 <= index.j2; ++mb2)
-                        {
-                            const int mp2 = 2 * mb2 - index.j2;
-                            const double c2 = cg_table_.coefficient(index.j1, mp1, index.j2, mp2, index.j, mp);
-                            if (c2 != 0.0)
-                            {
-                                z += c1 * c2 * u[first_offset + u_index(index.j1, ma1, mb1)] *
-                                     u[second_offset + u_index(index.j2, ma2, mb2)];
-                            }
-                        }
-                    }
+                    z += a.coefficient * b.coefficient * u[first_offset + u_index(index.j1, a.first, b.first)] *
+                         u[second_offset + u_index(index.j2, a.second, b.second)];
                 }
             }
             return z;
@@ -322,39 +323,15 @@ std::vector<double> DescriptorEvaluator::compute_bispectrum_derivative(
         {
             z = std::complex<double>(0.0, 0.0);
             dz = std::complex<double>(0.0, 0.0);
-            const int m = 2 * ma - index.j;
-            const int mp = 2 * mb - index.j;
-            for (int ma1 = 0; ma1 <= index.j1; ++ma1)
+            for (const Coupling &a : index.couplings[ma])
             {
-                const int m1 = 2 * ma1 - index.j1;
-                for (int ma2 = 0; ma2 <= index.j2; ++ma2)
+                for (const Coupling &b : index.couplings[mb])
                 {
-                    const int m2 = 2 * ma2 - index.j2;
-                    const double c1 = cg_table_.coefficient(index.j1, m1, index.j2, m2, index.j, m);
-                    if (c1 == 0.0)
-                    {
-                        continue;
-                    }
-                    for (int mb1 = 0; mb1 <= index.j1; ++mb1)
-                    {
-                        const int mp1 = 2 * mb1 - index.j1;
-                        for (int mb2 = 0; mb2 <= index.j2; ++mb2)
-                        {
-                            const int mp2 = 2 * mb2 - index.j2;
-                            const double c2 = cg_table_.coefficient(index.j1, mp1, index.j2, mp2, index.j, mp);
-                            if (c2 == 0.0)
-                            {
-                                continue;
-                            }
-                            const double coefficient = c1 * c2;
-                            const std::complex<double> u1 = u[first_offset + u_index(index.j1, ma1, mb1)];
-                            const std::complex<double> u2 = u[second_offset + u_index(index.j2, ma2, mb2)];
-                            const std::complex<double> du1 = du[first_offset + u_index(index.j1, ma1, mb1)];
-                            const std::complex<double> du2 = du[second_offset + u_index(index.j2, ma2, mb2)];
-                            z += coefficient * u1 * u2;
-                            dz += coefficient * (du1 * u2 + u1 * du2);
-                        }
-                    }
+                    const double coefficient = a.coefficient * b.coefficient;
+                    const std::size_t first = first_offset + u_index(index.j1, a.first, b.first);
+                    const std::size_t second = second_offset + u_index(index.j2, a.second, b.second);
+                    z += coefficient * u[first] * u[second];
+                    dz += coefficient * (du[first] * u[second] + u[first] * du[second]);
                 }
             }
         };
@@ -405,6 +382,20 @@ std::vector<double> DescriptorEvaluator::compute_bispectrum_derivative(
         }
     }
     return result;
+}
+
+std::vector<double> DescriptorEvaluator::neighbor_derivative(
+    const std::vector<std::complex<double>> &u, const Neighbor &neighbor, int axis) const
+{
+    const UWithDerivative single = compute_u_with_derivative(neighbor, axis);
+    const std::size_t offset = parameters_.chem_flag ? neighbor.element_index * u_size() : 0;
+    std::vector<std::complex<double>> du(u.size());
+    if (offset > du.size() || single.derivatives.size() > du.size() - offset)
+    {
+        throw std::invalid_argument("SNAP derivative channel outside descriptor");
+    }
+    std::copy(single.derivatives.begin(), single.derivatives.end(), du.begin() + offset);
+    return compute_bispectrum_derivative(u, du);
 }
 
 } // namespace SNAP

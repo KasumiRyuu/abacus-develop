@@ -40,15 +40,16 @@ struct AtomicRhoCfg;
 
 class Charge_Extra
 {
-    public:
-
+  public:
     Charge_Extra();
+    /// @brief Clear density and displacement history before resuming KS after a gap in electronic steps.
+    void reset_history();
 
     // The displacement and delta-rho arrays record the history of one
     // molecular-dynamics trajectory; a copy would silently fork that
     // history. Forbid copies until a deep copy is needed.
-    Charge_Extra(const Charge_Extra&) = delete;
-    Charge_Extra& operator=(const Charge_Extra&) = delete;
+    Charge_Extra(const Charge_Extra &) = delete;
+    Charge_Extra &operator=(const Charge_Extra &) = delete;
 
     /**
      * @brief Initialization of viriables used in charge extrapolation methods
@@ -64,7 +65,11 @@ class Charge_Extra
      * @param nrxx the number of grids
      * @param chg_extrap the charge extrapolation method
      */
-    void Init_CE(const int& nspin, const int& natom, const int& nrxx, const std::string chg_extrap);
+    void Init_CE(
+        const int &nspin,
+        const int &natom,
+        const int &nrxx,
+        const std::string chg_extrap);
 
     /**
      * @brief charge extrapolation method
@@ -81,14 +86,14 @@ class Charge_Extra
      *        to Structure_Factor::setup() when the structure factor is refreshed
      */
     void extrapolate_charge(
-        Parallel_Grid* Pgrid,
-        UnitCell& ucell,
-        Charge* chr,
-        const ModulePW::PW_Basis& rhopw,
-        Structure_Factor* sf,
-        std::ofstream& ofs_running,
-        std::ofstream& ofs_warning,
-        const AtomicRhoCfg& atomic_rho_cfg,
+        Parallel_Grid *Pgrid,
+        UnitCell &ucell,
+        Charge *chr,
+        const ModulePW::PW_Basis &rhopw,
+        Structure_Factor *sf,
+        std::ofstream &ofs_running,
+        std::ofstream &ofs_warning,
+        const AtomicRhoCfg &atomic_rho_cfg,
         const bool has_float_data);
 
     /**
@@ -99,7 +104,7 @@ class Charge_Extra
      *
      * @param ucell the cell information
      */
-    void update_all_dis(const UnitCell& ucell);
+    void update_all_dis(const UnitCell &ucell);
 
     /**
      * @brief update the difference of charge density
@@ -110,11 +115,12 @@ class Charge_Extra
      * @param sf the structure factor
      * @param atomic_rho_cfg configuration for atomic_rho (nelec, magnetism, verbosity)
      */
-    void update_delta_rho(const UnitCell& ucell,
-                          const Charge* chr,
-                          const ModulePW::PW_Basis& rhopw,
-                          const Structure_Factor* sf,
-                          const AtomicRhoCfg& atomic_rho_cfg);
+    void update_delta_rho(
+        const UnitCell &ucell,
+        const Charge *chr,
+        const ModulePW::PW_Basis &rhopw,
+        const Structure_Factor *sf,
+        const AtomicRhoCfg &atomic_rho_cfg);
 
     //==========================================================
     // Accessors over the extrapolation state. The history buffers and the
@@ -140,14 +146,14 @@ class Charge_Extra
 
     /// @brief displacement histories: dis_old2 = pos_old1 - pos_old2,
     ///        dis_old1 = pos_now - pos_old1, dis_now = pos_next - pos_now
-    std::vector<ModuleBase::Vector3<double>>& get_dis_old1() { return dis_old1; }
-    std::vector<ModuleBase::Vector3<double>>& get_dis_old2() { return dis_old2; }
-    std::vector<ModuleBase::Vector3<double>>& get_dis_now() { return dis_now; }
+    std::vector<ModuleBase::Vector3<double>> &get_dis_old1() { return dis_old1; }
+    std::vector<ModuleBase::Vector3<double>> &get_dis_old2() { return dis_old2; }
+    std::vector<ModuleBase::Vector3<double>> &get_dis_now() { return dis_now; }
 
     /// @brief the last three steps' difference of rho and atomic_rho
-    std::vector<std::vector<double>>& get_delta_rho1() { return delta_rho1; }
-    std::vector<std::vector<double>>& get_delta_rho2() { return delta_rho2; }
-    std::vector<std::vector<double>>& get_delta_rho3() { return delta_rho3; }
+    std::vector<std::vector<double>> &get_delta_rho1() { return delta_rho1; }
+    std::vector<std::vector<double>> &get_delta_rho2() { return delta_rho2; }
+    std::vector<std::vector<double>> &get_delta_rho3() { return delta_rho3; }
 
     /// @brief parameter used in the second order extrapolation
     double get_alpha() const { return alpha; }
@@ -158,9 +164,7 @@ class Charge_Extra
     /// @brief run find_alpha_and_beta() against the displacement histories
     ///        currently held, so its solution can be checked on its own
     ///        rather than only through a full extrapolate_charge() step
-    void find_alpha_and_beta_for_testing(const int& natom,
-                                         std::ofstream& ofs_running,
-                                         std::ofstream& ofs_warning)
+    void find_alpha_and_beta_for_testing(const int &natom, std::ofstream &ofs_running, std::ofstream &ofs_warning)
     {
         find_alpha_and_beta(natom, ofs_running, ofs_warning);
     }
@@ -169,7 +173,7 @@ class Charge_Extra
     int istep = 0; ///< the current step
     int pot_order; ///< the specified charge extrapolation method
     int rho_extr;  ///< the actually used method
-    int nspin;        ///< the number of spins
+    int nspin;     ///< the number of spins
 
     std::vector<ModuleBase::Vector3<double>> dis_old1; ///< dis_old2 = pos_old1 - pos_old2
     std::vector<ModuleBase::Vector3<double>> dis_old2; ///< dis_old1 = pos_now - pos_old1
@@ -189,7 +193,7 @@ class Charge_Extra
      * @param ofs_running the output stream
      * @param ofs_warning the output stream
      */
-    void find_alpha_and_beta(const int& natom, std::ofstream& ofs_running, std::ofstream& ofs_warning);
+    void find_alpha_and_beta(const int &natom, std::ofstream &ofs_running, std::ofstream &ofs_warning);
 };
 
 } // namespace module_charge

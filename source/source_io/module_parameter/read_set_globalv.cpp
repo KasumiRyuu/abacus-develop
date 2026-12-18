@@ -1,7 +1,8 @@
+#include "md_restart_generation.h"
 #include "read_input.h"
 #include "read_input_tool.h"
-#include "source_base/global_variable.h"
 #include "source_base/fs_compat.h"
+#include "source_base/global_variable.h"
 #include "source_base/tool_quit.h"
 #include "source_cell/stru_frame_io.h"
 #include "source_io/module_parameter/parameter.h"
@@ -12,14 +13,14 @@
 
 namespace
 {
-void log_read_file(const std::string& filename)
+void log_read_file(const std::string &filename)
 {
     const std::string full_path = ModuleBase::absolute_path_for_log(filename);
     const std::string confirmation = "Read file: " + full_path;
     std::cout << confirmation << std::endl;
 }
 
-bool has_md_velocities(const std::string& filename)
+bool has_md_velocities(const std::string &filename)
 {
     std::ifstream file(filename.c_str());
     std::string line;
@@ -64,7 +65,7 @@ bool has_md_velocities(const std::string& filename)
 /// None of these schemes is allowed to silently fall back to an unrelated
 /// frame. The caller turns an empty return value into a hard error with a
 /// message pointing to the output cadences that produced the gap.
-std::string find_md_restart_stru(const std::string& stru_dir, const int istep)
+std::string find_md_restart_stru(const std::string &stru_dir, const int istep)
 {
     // Prefer the fixed-name cumulative STRU when its marker exactly matches
     // the step this legacy restart resumes from. New runs use STRU_restart;
@@ -75,8 +76,8 @@ std::string find_md_restart_stru(const std::string& stru_dir, const int istep)
     {
         file_cumulative.close();
         const std::string frame_path = stru_dir + "STRU_restart_frame";
-        if (stru_frame_io::extract_frame_by_step(stru_cumulative, istep + 1, frame_path)
-            && has_md_velocities(frame_path))
+        if (stru_frame_io::extract_frame_by_step(stru_cumulative, istep + 1, frame_path) &&
+            has_md_velocities(frame_path))
         {
             return frame_path;
         }
@@ -101,7 +102,7 @@ namespace ModuleIO
 {
 /// @note Here para.inp has been synchronized of all ranks.
 ///       All para.inp have the same value.
-void ReadInput::set_globalv(const Input_para& inp, System_para& sys)
+void ReadInput::set_globalv(const Input_para &inp, System_para &sys)
 {
     /// caculate the gamma_only_pw and gamma_only_local
     if (inp.gamma_only)
@@ -172,7 +173,7 @@ void ReadInput::set_globalv(const Input_para& inp, System_para& sys)
 /// @note Here para.inp has not been synchronized of all ranks.
 ///       Only para.inp in rank 0 is right.
 ///       So we need to broadcast the results to all ranks.
-void ReadInput::set_global_dir(const Input_para& inp, System_para& sys)
+void ReadInput::set_global_dir(const Input_para &inp, System_para &sys)
 {
     /// caculate the global output directory
     const std::string prefix = "OUT.";
@@ -229,8 +230,20 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys)
     /// get the stru file for md restart case
     if (inp.calculation == "md" && inp.mdp.md_restart)
     {
-        const int istep = current_md_step(sys.global_readin_dir);
-        const std::string checkpoint = sys.global_readin_dir + "STRU_restart";
+        sys.global_md_restart_dir = sys.global_readin_dir;
+        if (inp.mdp.md_otf && inp.mdp.md_otf_mode == "train" && this->rank == 0)
+        {
+            try
+            {
+                sys.global_md_restart_dir = MdRestart::resolve(sys.global_readin_dir);
+            }
+            catch (const std::exception &e)
+            {
+                ModuleBase::WARNING_QUIT("md_otf restart", e.what());
+            }
+        }
+        const int istep = current_md_step(sys.global_md_restart_dir);
+        const std::string checkpoint = sys.global_md_restart_dir + "STRU_restart";
         std::ifstream checkpoint_file(checkpoint.c_str());
         if (checkpoint_file.good())
         {
@@ -238,8 +251,8 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys)
             const int checkpoint_step = stru_frame_io::last_frame_step(checkpoint);
             if (checkpoint_step != istep + 1)
             {
-                const std::string message = "STRU_restart step " + std::to_string(checkpoint_step)
-                                            + " does not match Restart_md.txt step " + std::to_string(istep + 1);
+                const std::string message = "STRU_restart step " + std::to_string(checkpoint_step) +
+                                            " does not match Restart_md.txt step " + std::to_string(istep + 1);
                 ModuleBase::WARNING_QUIT("ReadInput::set_global_dir", message);
             }
             if (!has_md_velocities(checkpoint))
@@ -274,13 +287,12 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys)
 
         if (sys.global_in_stru.empty())
         {
-            const std::string message = "no STRU file found for MD restart in " + sys.global_readin_dir
-                                        + "; Restart_md.txt reports step "
-                                        + std::to_string(istep)
-                                        + " but no matching structure frame is present. "
-                                          "the directory is missing STRU_restart and any matching legacy "
-                                          "STRU{step+1}, STRU_MD_{step}, or cumulative STRU frame "
-                                          "containing atomic velocities.";
+            const std::string message = "no STRU file found for MD restart in " + sys.global_readin_dir +
+                                        "; Restart_md.txt reports step " + std::to_string(istep) +
+                                        " but no matching structure frame is present. "
+                                        "the directory is missing STRU_restart and any matching legacy "
+                                        "STRU{step+1}, STRU_MD_{step}, or cumulative STRU frame "
+                                        "containing atomic velocities.";
             ModuleBase::WARNING_QUIT("ReadInput::set_global_dir", message);
         }
         log_read_file(sys.global_in_stru);
@@ -313,6 +325,7 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys)
     Parallel_Common::bcast_string(sys.global_in_card);
     Parallel_Common::bcast_string(sys.global_out_dir);
     Parallel_Common::bcast_string(sys.global_readin_dir);
+    Parallel_Common::bcast_string(sys.global_md_restart_dir);
     Parallel_Common::bcast_string(sys.global_stru_dir);
     Parallel_Common::bcast_string(sys.global_matrix_dir);
     Parallel_Common::bcast_string(sys.global_wfc_dir);

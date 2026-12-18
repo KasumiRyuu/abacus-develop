@@ -454,7 +454,14 @@ void ESolver_KS_PW<T, Device>::after_all_runners(BaseCell &basecell)
         ucell, this->pelec, this->pw_wfc, this->pw_rho, this->pw_rhod, this->chr, this->kv, this->stp, this->sf,
         this->ppcell, this->solvent, this->Pgrid, this->istep_, *this->inp_, GlobalV::ofs_running);
 
+    this->release_runner_resources();
+}
+
+template <typename T, typename Device>
+void ESolver_KS_PW<T, Device>::release_runner_resources()
+{
     elecstate::teardown_estate_pw(this->pelec, this->vsep_cell);
+    this->vsep_cell = nullptr;
 }
 
 template class ESolver_KS_PW<std::complex<float>, base_device::DEVICE_CPU>;

@@ -161,6 +161,8 @@ void ESolver_FP::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
 void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
 {
     ModuleBase::TITLE("ESolver_FP", "before_scf");
+    const System_para &system = PARAM.globalv;
+    std::ofstream &running_log = GlobalV::ofs_running;
 
     // if the cell has changed
     if (ucell.cell_parameter_updated)
@@ -172,7 +174,7 @@ void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
         this->pw_rho->collect_uniqgg();
 
         // if double grid used in USPP, update related quantities in dense grid
-        if (PARAM.globalv.double_grid)
+        if (system.double_grid)
         {
             this->pw_rhod->initgrids(ucell.lat0, ucell.latvec, pw_rhod->nx, pw_rhod->ny, pw_rhod->nz);
             this->pw_rhod->collect_local_pw();
@@ -181,8 +183,8 @@ void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
 
         // reset local pseudopotentials
         this->locpp.init_vloc(ucell, this->pw_rhod);
-        this->locpp.print_vloc(ucell, this->pw_rhod, this->inp_->out_element_info, PARAM.globalv.global_out_dir);
-        ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "LOCAL POTENTIAL");
+        this->locpp.print_vloc(ucell, this->pw_rhod, this->inp_->out_element_info, system.global_out_dir);
+        ModuleBase::GlobalFunc::DONE(running_log, "LOCAL POTENTIAL");
 
         // perform symmetry analysis
         const bool update_symmetry = ModuleSymmetry::Symmetry::symm_flag == 1;
@@ -190,31 +192,42 @@ void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
         {
             const int cal_symm_repr[2] = {this->inp_->cal_symm_repr[0], this->inp_->cal_symm_repr[1]};
             ucell.symm.analy_sys(
-                ucell.lat, ucell.atoms, ucell.nat, ucell.ntype, ucell.iat2it, ucell.iat2ia, ucell.itia2iat,
-                GlobalV::ofs_running, this->inp_->symmetry_prec, this->inp_->nspin, this->inp_->calculation,
-                cal_symm_repr);
-            ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "SYMMETRY");
+                ucell.lat, ucell.atoms, ucell.nat, ucell.ntype, ucell.iat2it, ucell.iat2ia, ucell.itia2iat, running_log,
+                this->inp_->symmetry_prec, this->inp_->nspin, this->inp_->calculation, cal_symm_repr);
+            ModuleBase::GlobalFunc::DONE(running_log, "SYMMETRY");
         }
 
         // reset k-points
-        kv.set_after_vc(ucell.G, ucell.symm, update_symmetry, GlobalV::ofs_running);
-        ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "INIT K-POINTS");
+        kv.set_after_vc(ucell.G, ucell.symm, update_symmetry, running_log);
+        ModuleBase::GlobalFunc::DONE(running_log, "INIT K-POINTS");
     }
 
-    // charge extrapolation
-    if (ucell.ionic_position_updated)
+    if (otf_cold_density_ || ucell.ionic_position_updated)
     {
-        this->CE.update_all_dis(ucell);
-        const module_charge::AtomicRhoCfg atomic_rho_cfg_before{
-            PARAM.inp.nelec, PARAM.inp.test_charge, PARAM.globalv.domag, PARAM.globalv.domag_z, GlobalV::ofs_warning};
-        this->CE.extrapolate_charge(
-            &this->Pgrid, ucell, &this->chr, *this->pw_rhod, &this->sf, GlobalV::ofs_running, GlobalV::ofs_warning,
-            atomic_rho_cfg_before, PARAM.globalv.has_float_data);
+        std::ofstream &warning_log = GlobalV::ofs_warning;
+        const module_charge::AtomicRhoCfg cfg{
+            this->inp_->nelec, this->inp_->test_charge, system.domag, system.domag_z, warning_log};
+        if (otf_cold_density_)
+        {
+            // Rebuild the atomic density at the first KS geometry after an ML gap.
+            this->CE.reset_history();
+            this->sf.setup(&ucell, this->Pgrid, this->pw_rhod, system.has_float_data);
+            module_charge::atomic_rho(
+                this->inp_->nspin, ucell.omega, this->chr.rho, this->sf.strucFac, ucell, this->pw_rhod, cfg);
+            otf_cold_density_ = false;
+        }
+        else
+        {
+            this->CE.update_all_dis(ucell);
+            this->CE.extrapolate_charge(
+                &this->Pgrid, ucell, &this->chr, *this->pw_rhod, &this->sf, running_log, warning_log, cfg,
+                system.has_float_data);
+        }
     }
 
     //! Evaluate the vdW correction once for this ionic configuration.
     this->vdw_result_.reset();
-    std::unique_ptr<vdw::Vdw> vdw_solver = vdw::make_vdw(ucell, *this->inp_, &(GlobalV::ofs_running));
+    std::unique_ptr<vdw::Vdw> vdw_solver = vdw::make_vdw(ucell, *this->inp_, &running_log);
     if (vdw_solver != nullptr)
     {
         const vdw::VdwRequest request(this->inp_->cal_force, this->inp_->cal_stress);
@@ -229,8 +242,8 @@ void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
     //! calculate ewald energy
     if (!this->inp_->test_skip_ewald)
     {
-        this->pelec->f_en.ewald_energy = H_Ewald_pw::compute_ewald(
-            ucell, this->pw_rhod, this->sf.strucFac, this->inp_->test_energy, GlobalV::ofs_running);
+        this->pelec->f_en.ewald_energy =
+            H_Ewald_pw::compute_ewald(ucell, this->pw_rhod, this->sf.strucFac, this->inp_->test_energy, running_log);
     }
 
     //! set direction of magnetism, used in non-collinear case
@@ -238,8 +251,8 @@ void ESolver_FP::before_scf(UnitCell &ucell, const int istep)
 
     //! output the initial charge density
     ModuleIO::write_chg_init(
-        ucell, this->Pgrid, this->chr, this->pelec->eferm, istep, PARAM.globalv.global_out_dir, *this->inp_,
-        PARAM.globalv.two_fermi, GlobalV::ofs_running);
+        ucell, this->Pgrid, this->chr, this->pelec->eferm, istep, system.global_out_dir, *this->inp_, system.two_fermi,
+        running_log);
 
     return;
 }

@@ -129,18 +129,8 @@ ForceResult Calculator::compute_with_analytic_force(
     {
         for (int direction = 0; direction < 3; ++direction)
         {
-            const UWithDerivative u_derivative =
-                descriptor_evaluator_.compute_u_with_derivative(neighbors[neighbor_index], direction);
-            std::vector<std::complex<double>> du(u.size(), std::complex<double>(0.0, 0.0));
-            const std::size_t derivative_offset =
-                model_.parameters.chem_flag ? neighbors[neighbor_index].element_index * descriptor_evaluator_.u_size()
-                                            : 0;
-            const std::vector<std::complex<double>> &one_neighbor_derivative = u_derivative.derivatives;
-            for (std::size_t index = 0; index < one_neighbor_derivative.size(); ++index)
-            {
-                du[derivative_offset + index] = one_neighbor_derivative[index];
-            }
-            const std::vector<double> db = descriptor_evaluator_.compute_bispectrum_derivative(u, du);
+            const std::vector<double> db =
+                descriptor_evaluator_.neighbor_derivative(u, neighbors[neighbor_index], direction);
             double derivative = 0.0;
             for (std::size_t index = 0; index < db.size(); ++index)
             {

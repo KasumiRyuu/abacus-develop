@@ -8,6 +8,13 @@
 #include <cstdint>
 
 class DomainDecomposition;
+namespace ModuleMD
+{
+namespace Otf
+{
+class NodeEvaluator;
+}
+} // namespace ModuleMD
 
 /**
  * @brief base class of md
@@ -37,6 +44,9 @@ class MD_base
         const int my_rank_in,
         MDCell &mdcell_in);
     virtual ~MD_base();
+    void set_node_evaluator(ModuleMD::Otf::NodeEvaluator *evaluator) { evaluator_ = evaluator; }
+    /// @brief Evaluate forces and configurational stress at the current MD node.
+    void evaluate_node(ModuleESolver::ESolver *solver, DomainDecomposition &decomp, bool positions_updated);
 
     /**
      * @brief Calculate initial energy, force and stress after the driver restores any restart state.
@@ -106,6 +116,9 @@ class MD_base
     double kinetic;               ///< kinetic energy
 
   protected:
+    /// Optional force evaluator owned by Run_MD::md_line.
+    ModuleMD::Otf::NodeEvaluator *evaluator_ = nullptr;
+
     const MD_para &mdp;   ///< input parameters used in md
     MDCell &mdcell;       ///< mdcell information
     double energy_ = 0.0; ///< total energy of the system

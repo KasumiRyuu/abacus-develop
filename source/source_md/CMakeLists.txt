@@ -10,6 +10,7 @@ add_library(
   verlet.cpp)
 
 add_subdirectory(module_snap)
+add_subdirectory(module_otf)
 add_subdirectory(module_lj)
 add_subdirectory(module_dp)
 add_subdirectory(module_nep)

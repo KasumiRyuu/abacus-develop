@@ -31,6 +31,7 @@ class ESolver_KS_PW : public ESolver_KS
     void cal_stress(BaseCell &basecell, ModuleBase::matrix &stress) override;
 
     void after_all_runners(BaseCell &basecell) override;
+    void release_runner_resources() override;
 
   protected:
     virtual void before_scf(UnitCell &ucell, const int istep) override;

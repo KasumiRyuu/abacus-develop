@@ -33,6 +33,7 @@ VPATH=./src_global:\
 ./source_base/module_out:\
 ./source_md:\
 ./source_md/module_plumed:\
+./source_md/module_otf:\
 ./source_md/module_snap:\
 ./source_md/module_lj:\
 ./source_md/module_dp:\
@@ -608,6 +609,21 @@ OBJS_MD=fire.o\
     nhchain.o\
     plumed_interface.o\
     run_md.o\
+    module_otf/otf_sampling.o\
+    module_otf/otf_basis.o\
+    module_otf/otf_fit.o\
+    module_otf/otf_database.o\
+    module_otf/otf_ionic_solver.o\
+    module_otf/otf_model.o\
+    module_otf/otf_regression.o\
+    module_otf/otf_posterior_io.o\
+    module_otf/otf_features.o\
+    module_otf/otf_density.o\
+    module_otf/otf_cell_features.o\
+    module_otf/otf_checkpoint.o\
+    module_otf/otf_reference_frame.o\
+    module_otf/otf_controller.o\
+    module_otf/otf_restart.o\
     module_snap/snap_calculator.o\
     module_snap/snap_descriptor.o\
     module_snap/snap_derivative.o\
@@ -857,6 +873,7 @@ OBJS_IO=module_parameter/input_conv.o\
     module_parameter/read_inp_estruc.o\
     module_parameter/read_inp_relax.o\
     module_parameter/read_input_item_md.o\
+    module_parameter/read_inp_otf.o\
     module_parameter/read_inp_ofdft.o\
     module_parameter/read_input_item_sdft.o\
     module_parameter/read_inp_tddft.o\

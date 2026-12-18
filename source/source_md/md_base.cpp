@@ -1,5 +1,6 @@
 #include "md_base.h"
 #include "md_func.h"
+#include "module_otf/otf_node_evaluator.h"
 #include "source_base/parallel_cell.h"
 #include "source_cell/unitcell.h"
 #ifdef __MPI
@@ -50,6 +51,16 @@ MD_base::MD_base(
 
 MD_base::~MD_base() {}
 
+void MD_base::evaluate_node(ModuleESolver::ESolver *solver, DomainDecomposition &decomp, bool positions_updated)
+{
+    if (evaluator_)
+    {
+        evaluator_->evaluate(step_, step_ + step_rst_, positions_updated, potential, virial);
+        return;
+    }
+    MD_func::force_virial(solver, step_, positions_updated, mdcell, decomp, potential, cal_stress, virial);
+}
+
 void MD_base::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &decomp)
 {
     // restart() runs before setup() and may replace the initial temperature.
@@ -64,7 +75,7 @@ void MD_base::setup(ModuleESolver::ESolver *p_esolver, DomainDecomposition &deco
     // must not advance the charge-extrapolation history -- even on restart
     // (step_rst_ > 0), where the extrapolation state starts degenerate.
     const bool positions_updated = false;
-    MD_func::force_virial(p_esolver, step_, positions_updated, mdcell, decomp, potential, cal_stress, virial);
+    evaluate_node(p_esolver, decomp, positions_updated);
     MD_func::compute_stress(mdcell, cal_stress, virial, stress);
     if (mdcell.has_backing_unitcell())
     {
