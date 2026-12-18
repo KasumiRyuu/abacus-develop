@@ -88,6 +88,7 @@ run_cube_tail_props
 # ML collectors (props_ml.sh): MLKEDF descriptors
 #--------------------------------------------
 run_ml_descriptor_props
+run_otf_props
 
 #--------------------------------------------
 # basic collectors that run after ml: imp_sol

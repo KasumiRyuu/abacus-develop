@@ -1,0 +1,35 @@
+INPUT_PARAMETERS
+suffix                  autotest
+pseudo_dir              ../../PP_ORB
+
+calculation             md
+basis_type              pw
+esolver_type            ksdft
+ntype                   1
+ecutwfc                 40
+scf_thr                 1e-8
+scf_nmax                150
+symmetry                0
+ks_solver               cg
+smearing_method         gaussian
+smearing_sigma          0.005
+mixing_beta             0.35
+init_vel                1
+cal_force               1
+cal_stress              1
+
+md_type                 nve
+md_tfirst               300
+md_nstep                5
+md_dt                   0.2
+md_restartfreq          1
+out_stru                1 1
+out_app_flag            2
+out_freq_ion            1
+out_thermo_freq         1
+pw_seed                 123
+
+# Exercise the ML branch after warmup with a deliberately loose test threshold.
+md_otf                  1
+md_otf_force_tol        100
+md_otf_test_interval    3
