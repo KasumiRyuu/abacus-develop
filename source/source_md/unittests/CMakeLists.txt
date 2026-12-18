@@ -186,9 +186,41 @@ addtest(
   LIBS parameter psi device
   SOURCES test_langevin.cpp ../md_base.cpp ../langevin.cpp ${depend_files})
 
-# Header-only MD loop predicates (is_last_step / is_structure_output_step). Kept in
-# its own translation unit so this target links without the heavy MD/cell stack.
+# Header-only MD loop predicates (is_last_step / is_structure_output_step).
+# Build separately so the test links without the full MD/cell stack.
 addtest(TARGET MODULE_MD_final_step SOURCES test_run_md_final_step.cpp)
+
+addtest(
+  TARGET MODULE_MD_otf
+  LIBS parameter psi device
+  SOURCES test_otf_model.cpp
+          test_otf_sampling.cpp
+          test_otf_basis.cpp
+          test_otf_features.cpp
+          test_otf_checkpoint.cpp
+          test_otf_density.cpp
+          test_otf_fit.cpp
+          test_otf_reference_frame.cpp
+          ../../source_cell/magnetism.cpp
+          ../../source_base/module_parallel/para_world.cpp
+          ../../source_base/module_parallel/para_mpi_func.cpp
+          ../module_otf/otf_fit.cpp
+          ../module_otf/otf_cell_features.cpp
+          ../module_otf/otf_database.cpp
+          ../module_otf/otf_reference_frame.cpp
+          ${depend_files}
+          ../module_otf/otf_model.cpp
+          ../module_otf/otf_regression.cpp
+          ../module_otf/otf_posterior_io.cpp
+          ../module_otf/otf_sampling.cpp
+          ../module_otf/otf_basis.cpp
+          ../module_otf/otf_features.cpp
+          ../module_otf/otf_density.cpp
+          ../module_otf/otf_checkpoint.cpp
+          ../module_snap/snap_model.cpp
+          ../module_snap/snap_descriptor.cpp
+          ../module_snap/snap_derivative.cpp
+          ../module_snap/snap_cg.cpp)
 
 if(ENABLE_MPI)
   addtest(
